@@ -93,11 +93,17 @@ Here are sample commands for choosing the audio input (assuming the device is /d
 
 ## Isochronous vs. bulk transport
 
-There is a `force_bulk` parameter you can optionally specify when inserting the module:
+The driver uses isochronous transfers for a video mode as long as the mode leaves some of the isochronous bandwidth free, and bulk transfers when it would fill more than 95% of it. Isochronous transfers are never retried, and in testing 1080p60, which fills 99% of its reservation, lost the occasional frame on isochronous and none on bulk. In practice 1080p60, 1080p30 and 1080i60 use bulk, and everything else uses isochronous.
+
+There is an `iso_max_fill` parameter you can optionally specify when inserting the module to change that percentage. For example, to keep every mode on isochronous as the Windows driver does:
+
+`sudo insmod hd60s.ko iso_max_fill=100`
+
+There is also a `force_bulk` parameter:
 
 `sudo insmod hd60s.ko force_bulk=1`
 
-Omit it for most uses. The driver will typically use isochronous transfers by default, which usually makes sense. Set it to 1 if you want to force bulk transfers, which might help with buggy host controllers or if you have an unreliable USB link that needs the error correction that bulk mode provides.
+Omit it for most uses. Set it to 1 if you want to force bulk transfers for every mode, which might help with buggy host controllers or if you have an unreliable USB link that needs the error correction that bulk mode provides.
 
 ## Still TODO
 
