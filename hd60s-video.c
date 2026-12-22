@@ -18,10 +18,10 @@
 #include "hd60s.h"
 
 /*
- * V4L2 has no concept of USB transport, so a module parameter is the only place
- * to choose one. Isochronous unless this is set, because it reserves bandwidth
- * and is what the Windows driver picks, falling back to bulk only where no alt
- * setting can carry the mode.
+ * V4L2 has no concept of USB transport, so module parameters are the only place
+ * to choose one. Isochronous unless force_bulk is set, because it reserves
+ * bandwidth and is what the Windows driver picks, falling back to bulk where no
+ * alt setting can carry the mode or where the mode would nearly fill the alt.
  *
  * The catch is the host: some xHCI controllers cannot deliver SuperSpeed
  * isochronous with mult > 1 and complete no URBs at all, and need this.
@@ -30,6 +30,17 @@ static bool hd60s_force_bulk;
 module_param_named(force_bulk, hd60s_force_bulk, bool, 0644);
 MODULE_PARM_DESC(force_bulk,
 		 "always use bulk for frame data instead of isochronous (default: off)");
+
+/*
+ * The reservation is also all an isochronous stream gets. Nothing is retried,
+ * and the Windows formula puts 1080p60 on an alt the stream fills to 99%, which
+ * leaves no room to catch up. Past this percentage the mode goes to bulk
+ * instead. 100 keeps every mode that fits on isochronous.
+ */
+static unsigned int hd60s_iso_max_fill = 95;
+module_param_named(iso_max_fill, hd60s_iso_max_fill, uint, 0644);
+MODULE_PARM_DESC(iso_max_fill,
+		 "use bulk when a mode would fill more than this percentage of its isochronous alt (default: 95)");
 
 /*
  * The parser's back end, in URB-completion context. Parser state is touched
@@ -378,14 +389,17 @@ static u64 hd60s_alt_capacity(struct hd60s_dev *d, int alt,
 
 /*
  * Alt selection, using the Windows driver's formula: alt 1 / alt 1 / alt 2 for
- * 480i / 720p60 / 1080p60.
+ * 480i / 720p60 / 1080p60. Unlike the Windows driver, a mode that would fill
+ * its alt past iso_max_fill is moved to bulk: 1080p60 on alt 2, and 1080p30
+ * and 1080i60 on alt 1, are all at 99%.
  */
 static int hd60s_pick_alt(struct hd60s_dev *d)
 {
 	bool ss = d->udev->speed >= USB_SPEED_SUPER;
 	u64 bw = (u64)d->tm.hactive * d->tm.vactive * d->tm.fps;
 	u64 thr = ss ? 65536000ULL : 4096000ULL;
-	unsigned int psize = 0, itv = 1;
+	unsigned int psize = 0, itv = 1, fill;
+	u64 cap = 0;
 	int alt;
 
 	bw += (bw * 0xb926fabULL) >> 32;		/* x1.0451803 */
@@ -402,11 +416,28 @@ static int hd60s_pick_alt(struct hd60s_dev *d)
 	 * do not select it even if a future mode would: the firmware brings
 	 * that endpoint up as bulk regardless of the descriptor.
 	 */
-	if (alt == 3 || !hd60s_alt_capacity(d, alt, &psize, &itv) || !psize) {
+	if (alt != 3)
+		cap = hd60s_alt_capacity(d, alt, &psize, &itv);
+	if (!cap || !psize) {
 		d->use_bulk = true;
 		dev_info(&d->intf->dev,
 			 "%llu Mpx/s: no usable isochronous alt, using bulk (alt 4)\n",
 			 div_u64(bw, 1000000));
+		return 4;
+	}
+
+	/*
+	 * bw is the formula's estimate of the stream in pixels per second,
+	 * blanking and audio included, and a pixel is two bytes. Only at
+	 * SuperSpeed: which transport loses less below it has not been
+	 * measured.
+	 */
+	fill = div64_u64(bw * 200, cap);
+	if (ss && fill > hd60s_iso_max_fill) {
+		d->use_bulk = true;
+		dev_dbg(&d->intf->dev,
+			"%llu Mpx/s would fill alt %d to %u%%, using bulk (alt 4)\n",
+			div_u64(bw, 1000000), alt, fill);
 		return 4;
 	}
 
