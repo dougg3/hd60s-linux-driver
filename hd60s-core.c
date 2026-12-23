@@ -393,6 +393,9 @@ int hd60s_apply_color_range(struct hd60s_dev *d)
  * HDCP is excluded. It is status, not geometry, and the stream gate itself
  * clears it on revs 1-3, so comparing it would fire V4L2_EVENT_SOURCE_CHANGE at
  * the application that just started streaming.
+ *
+ * So is the audio rate: the stream carries 48 kHz whatever the source sends, so
+ * nothing a client has sized or negotiated changes with it.
  */
 static bool hd60s_timing_eq(const struct hd60s_timing *a,
 			    const struct hd60s_timing *b)
@@ -400,8 +403,7 @@ static bool hd60s_timing_eq(const struct hd60s_timing *a,
 	return a->vtotal == b->vtotal && a->htotal == b->htotal &&
 	       a->vactive == b->vactive && a->hactive == b->hactive &&
 	       a->fps == b->fps &&
-	       !((a->modeflag ^ b->modeflag) & (u8)~HD60S_MF_HDCP) &&
-	       a->audio_khz == b->audio_khz;
+	       !((a->modeflag ^ b->modeflag) & (u8)~HD60S_MF_HDCP);
 }
 
 /* Whether no file handle is open on the video node. */
