@@ -252,7 +252,12 @@ static int hd60s_alloc_urbs(struct hd60s_dev *d)
 	 */
 	d->num_urbs = d->use_bulk ? HD60S_BULK_URBS : HD60S_NUM_URBS;
 	for (;;) {
+		gfp_t gfp = GFP_KERNEL;
+
 		d->urb_size = d->use_bulk ? HD60S_BULK_SIZE : psize * npkts;
+		/* no splat while there is something smaller left to try */
+		if (d->use_bulk ? d->num_urbs > HD60S_NUM_URBS : npkts > 2)
+			gfp |= __GFP_NOWARN;
 
 		for (i = 0; i < d->num_urbs; i++) {
 			struct urb *u;
@@ -264,8 +269,8 @@ static int hd60s_alloc_urbs(struct hd60s_dev *d)
 				goto retry;
 			d->urbs[i] = u;
 
-			buf = usb_alloc_coherent(d->udev, d->urb_size,
-						 GFP_KERNEL, &dma);
+			buf = usb_alloc_coherent(d->udev, d->urb_size, gfp,
+						 &dma);
 			if (!buf)
 				goto retry;
 
