@@ -519,7 +519,7 @@ static void hd60s_state_work(struct work_struct *work)
 					WRITE_ONCE(d->p.stale, true);
 				} else if (match && !hd60s_mode_fits(d, &t)) {
 					dev_info(&d->intf->dev,
-						 "source now runs at %u Hz, restarting the transport to reserve more USB bandwidth\n",
+						 "source now runs at %u Hz, restarting the transport for more USB bandwidth\n",
 						 t.fps);
 					hd60s_video_restart(d);
 				} else if (match && d->p.stale) {

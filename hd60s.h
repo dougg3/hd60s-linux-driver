@@ -277,6 +277,7 @@ struct hd60s_dev {
 	u8			alt_burst, alt_mult;
 	int			alt;
 	int			want_alt;	/* asked for at capture start */
+	u64			want_cap;	/* bytes/s of that alt, iso only */
 	bool			use_bulk;
 	bool			streaming;
 	/* vb2 is streaming but there was no signal to start the transport on */

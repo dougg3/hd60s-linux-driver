@@ -427,6 +427,18 @@ static int hd60s_mode_alt(struct hd60s_dev *d, const struct hd60s_timing *t,
 }
 
 /*
+ * Whether @rate, the formula's pixels per second, fills an isochronous alt of
+ * @cap bytes per second past iso_max_fill. The rate includes blanking and
+ * audio, and a pixel is two bytes. Only at SuperSpeed: which transport loses
+ * less below it has not been measured.
+ */
+static bool hd60s_nearly_full(struct hd60s_dev *d, u64 rate, u64 cap)
+{
+	return d->udev->speed >= USB_SPEED_SUPER &&
+	       div64_u64(rate * 200, cap) > hd60s_iso_max_fill;
+}
+
+/*
  * Whether the running transport has room for mode @t. The alt is chosen when a
  * capture starts and holds until it stops; bulk reserves nothing. This compares
  * with the alt asked for then, not the one SET_INTERFACE settled for, so a
@@ -436,13 +448,17 @@ bool hd60s_mode_fits(struct hd60s_dev *d, const struct hd60s_timing *t)
 {
 	u64 rate;
 
-	return d->use_bulk || hd60s_mode_alt(d, t, &rate) <= d->want_alt;
+	if (d->use_bulk)
+		return true;
+	if (hd60s_mode_alt(d, t, &rate) > d->want_alt)
+		return false;
+	/* a faster rate on the same alt can still call for bulk */
+	return !hd60s_nearly_full(d, rate, d->want_cap);
 }
 
 static int hd60s_pick_alt(struct hd60s_dev *d)
 {
-	bool ss = d->udev->speed >= USB_SPEED_SUPER;
-	unsigned int psize = 0, itv = 1, fill;
+	unsigned int psize = 0, itv = 1;
 	u64 bw, cap = 0;
 	int alt = hd60s_mode_alt(d, &d->tm, &bw);
 
@@ -461,24 +477,18 @@ static int hd60s_pick_alt(struct hd60s_dev *d)
 		return 4;
 	}
 
-	/*
-	 * bw is the formula's estimate of the stream in pixels per second,
-	 * blanking and audio included, and a pixel is two bytes. Only at
-	 * SuperSpeed: which transport loses less below it has not been
-	 * measured.
-	 */
-	fill = div64_u64(bw * 200, cap);
-	if (ss && fill > hd60s_iso_max_fill) {
+	if (hd60s_nearly_full(d, bw, cap)) {
 		d->use_bulk = true;
 		dev_dbg(&d->intf->dev,
-			"%llu Mpx/s would fill alt %d to %u%%, using bulk (alt 4)\n",
-			div_u64(bw, 1000000), alt, fill);
+			"%llu Mpx/s would fill alt %d past %u%%, using bulk (alt 4)\n",
+			div_u64(bw, 1000000), alt, hd60s_iso_max_fill);
 		return 4;
 	}
 
 	d->iso_pkt_size = psize;
 	d->iso_interval = itv;
 	d->use_bulk = false;
+	d->want_cap = cap;
 	dev_dbg(&d->intf->dev,
 		"%llu Mpx/s -> alt %d (%u B/interval, burst %u mult %u)\n",
 		div_u64(bw, 1000000), alt, psize, d->alt_burst, d->alt_mult);
