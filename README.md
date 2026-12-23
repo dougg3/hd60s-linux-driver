@@ -61,6 +61,8 @@ This leads to situations like the following kernel message you will see if you c
 
 `source changed to 1920x1080p while streaming 1280x720p, frames stop until the capture is restarted`
 
+When only the frame rate goes up and the capture needs more USB bandwidth than it reserved when it started, such as from 1080p30 to 1080p60, the frame size is unchanged: the driver restarts the USB transfer by itself and the capture carries on after a short gap.
+
 OBS doesn't know how to handle this situation, because it doesn't subscribe to `V4L2_EVENT_SOURCE_CHANGE` events.
 
 To work around this problem, close the capture device and reopen it after a resolution change. The driver will automatically adopt the new timing when no program has the capture device open. To do this in OBS, you can either close and reopen OBS itself, or change one of the source's settings (for example the DV Timing or Color Range) to force it to reopen the device.

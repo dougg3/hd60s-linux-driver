@@ -84,6 +84,23 @@ static void hd60s_marker(struct hd60s_parser *p, u8 xy)
 	}
 }
 
+/*
+ * The transport is being rebuilt under a running capture and no URB is in
+ * flight: whatever was half parsed belongs to the old stream. Geometry,
+ * sequence and counters stay.
+ */
+void hd60s_parser_resync(struct hd60s_parser *p)
+{
+	if (p->started)
+		hd60s_p_abort_frame(p);
+	p->state = HD60S_PS_HDR;
+	p->hdrlen = 0;
+	p->remain = 0;
+	p->line_off = 0;
+	p->in_blank = true;
+	p->stale = false;
+}
+
 void hd60s_parse(struct hd60s_parser *p, const u8 *data, u32 len)
 {
 	u32 n;
