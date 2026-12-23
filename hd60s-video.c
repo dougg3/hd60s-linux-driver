@@ -707,10 +707,12 @@ static int hd60s_start_capture(struct hd60s_dev *d)
 		bool il = hd60s_interlaced(&d->tm);
 		u32 dw = d->tm.hactive, dh = d->tm.vactive * (il ? 2 : 1);
 
-		if (dw * 2 != p->line_bytes || dh != p->frame_h) {
+		if (dw * 2 != p->line_bytes || dh != p->frame_h ||
+		    il != p->interlaced) {
 			dev_warn(&d->intf->dev,
-				 "source is %ux%u but the capture is %ux%u, frames stop until the new timings are set\n",
-				 dw, dh, p->line_bytes / 2, p->frame_h);
+				 "source is %ux%u%s but the capture is %ux%u%s, frames stop until the new timings are set\n",
+				 dw, dh, il ? "i" : "p", p->line_bytes / 2,
+				 p->frame_h, p->interlaced ? "i" : "p");
 			p->stale = true;
 		}
 	}
