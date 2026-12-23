@@ -269,6 +269,7 @@ struct hd60s_dev {
 	unsigned int		iso_interval;	/* urb->interval, microframes */
 	u8			alt_burst, alt_mult;
 	int			alt;
+	int			want_alt;	/* asked for at capture start */
 	bool			use_bulk;
 	bool			streaming;
 	/* vb2 is streaming but there was no signal to start the transport on */
@@ -347,6 +348,8 @@ void hd60s_video_suspend(struct hd60s_dev *d);
 void hd60s_video_resume(struct hd60s_dev *d);
 /* vlock held */
 void hd60s_video_signal(struct hd60s_dev *d);
+void hd60s_video_restart(struct hd60s_dev *d);
+bool hd60s_mode_fits(struct hd60s_dev *d, const struct hd60s_timing *t);
 void hd60s_watchdog(struct work_struct *work);
 
 /* audio */

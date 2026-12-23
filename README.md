@@ -59,7 +59,9 @@ The HD60 S is unlike a lot of other capture devices that provide scaling. With m
 
 This leads to situations like the following kernel message you will see if you change the captured HDMI source from 720p to 1080p:
 
-`source changed to 1920x1080 while streaming 1280x720, frames stop until the capture is restarted`
+`source changed to 1920x1080p while streaming 1280x720p, frames stop until the capture is restarted`
+
+When only the frame rate goes up and the capture needs more USB bandwidth than it reserved when it started, such as from 1080p30 to 1080p60, the frame size is unchanged: the driver restarts the USB transfer by itself and the capture carries on after a short gap.
 
 OBS doesn't know how to handle this situation, because it doesn't subscribe to `V4L2_EVENT_SOURCE_CHANGE` events.
 
