@@ -217,7 +217,7 @@ static void hd60s_kill_urbs(struct hd60s_dev *d)
 {
 	int i;
 
-	for (i = 0; i < HD60S_NUM_URBS; i++)
+	for (i = 0; i < HD60S_BULK_URBS; i++)
 		if (d->urbs[i])
 			usb_kill_urb(d->urbs[i]);
 }
@@ -226,7 +226,7 @@ static void hd60s_free_urbs(struct hd60s_dev *d)
 {
 	int i;
 
-	for (i = 0; i < HD60S_NUM_URBS; i++) {
+	for (i = 0; i < HD60S_BULK_URBS; i++) {
 		struct urb *u = d->urbs[i];
 
 		if (!u)
@@ -247,12 +247,19 @@ static int hd60s_alloc_urbs(struct hd60s_dev *d)
 	/*
 	 * A 32-packet URB is half a megabyte of contiguous DMA. Halve the
 	 * packet count rather than fail: smaller URBs still stream, they just
-	 * tolerate less scheduling jitter.
+	 * tolerate less scheduling jitter. Bulk URBs are already small, so
+	 * there it is the ring that shrinks.
 	 */
+	d->num_urbs = d->use_bulk ? HD60S_BULK_URBS : HD60S_NUM_URBS;
 	for (;;) {
-		d->urb_size = d->use_bulk ? HD60S_BULK_SIZE : psize * npkts;
+		gfp_t gfp = GFP_KERNEL;
 
-		for (i = 0; i < HD60S_NUM_URBS; i++) {
+		d->urb_size = d->use_bulk ? HD60S_BULK_SIZE : psize * npkts;
+		/* no splat while there is something smaller left to try */
+		if (d->use_bulk ? d->num_urbs > HD60S_NUM_URBS : npkts > 2)
+			gfp |= __GFP_NOWARN;
+
+		for (i = 0; i < d->num_urbs; i++) {
 			struct urb *u;
 			void *buf;
 			dma_addr_t dma;
@@ -262,8 +269,8 @@ static int hd60s_alloc_urbs(struct hd60s_dev *d)
 				goto retry;
 			d->urbs[i] = u;
 
-			buf = usb_alloc_coherent(d->udev, d->urb_size,
-						 GFP_KERNEL, &dma);
+			buf = usb_alloc_coherent(d->udev, d->urb_size, gfp,
+						 &dma);
 			if (!buf)
 				goto retry;
 
@@ -294,7 +301,16 @@ static int hd60s_alloc_urbs(struct hd60s_dev *d)
 
 retry:
 		hd60s_free_urbs(d);
-		if (d->use_bulk || npkts <= 2)
+		if (d->use_bulk) {
+			if (d->num_urbs <= HD60S_NUM_URBS)
+				return -ENOMEM;
+			d->num_urbs /= 2;
+			dev_info(&d->intf->dev,
+				 "retrying URB allocation with %d URBs\n",
+				 d->num_urbs);
+			continue;
+		}
+		if (npkts <= 2)
 			return -ENOMEM;
 		npkts /= 2;
 		dev_info(&d->intf->dev,
@@ -314,7 +330,7 @@ static void hd60s_relayout_urbs(struct hd60s_dev *d)
 
 	if (d->use_bulk)
 		return;
-	for (i = 0; i < HD60S_NUM_URBS; i++) {
+	for (i = 0; i < HD60S_BULK_URBS; i++) {
 		struct urb *u = d->urbs[i];
 
 		if (!u)
@@ -530,7 +546,7 @@ static int hd60s_start_transport(struct hd60s_dev *d, int alt)
 
 	WRITE_ONCE(d->streaming, true);
 	atomic_set(&d->inflight, 0);
-	for (i = 0; i < HD60S_NUM_URBS; i++) {
+	for (i = 0; i < d->num_urbs; i++) {
 		atomic_inc(&d->inflight);
 		ret = usb_submit_urb(d->urbs[i], GFP_KERNEL);
 		if (ret < 0) {
@@ -744,9 +760,9 @@ static int hd60s_start_capture(struct hd60s_dev *d)
 	d->wd_warned = false;
 	queue_delayed_work(d->wq, &d->watchdog, msecs_to_jiffies(1000));
 
-	dev_dbg(&d->intf->dev, "streaming %ux%u%s on alt %d (%s)\n",
+	dev_dbg(&d->intf->dev, "streaming %ux%u%s on alt %d (%s, %d URBs)\n",
 		d->fmt.width, d->fmt.height, p->interlaced ? "i" : "p",
-		d->alt, d->use_bulk ? "bulk" : "isochronous");
+		d->alt, d->use_bulk ? "bulk" : "isochronous", d->num_urbs);
 	return 0;
 }
 
