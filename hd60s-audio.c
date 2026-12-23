@@ -173,6 +173,18 @@ void hd60s_audio_write(struct hd60s_dev *d, const u8 *data, u32 len)
 		snd_pcm_period_elapsed(ss);
 }
 
+/*
+ * The card can outlive disconnect(): it is freed when its last client closes,
+ * and until then the PCM callbacks reach d through it. This drops the reference
+ * hd60s_audio_register() took for that.
+ */
+static void hd60s_card_free(struct snd_card *card)
+{
+	struct hd60s_dev *d = card->private_data;
+
+	v4l2_device_put(&d->v4l2_dev);
+}
+
 int hd60s_audio_register(struct hd60s_dev *d)
 {
 	struct snd_card *card;
@@ -185,6 +197,8 @@ int hd60s_audio_register(struct hd60s_dev *d)
 		return ret;
 	}
 	card->private_data = d;
+	v4l2_device_get(&d->v4l2_dev);
+	card->private_free = hd60s_card_free;
 	strscpy(card->driver, "hd60s", sizeof(card->driver));
 	strscpy(card->shortname, "HD60 S", sizeof(card->shortname));
 	snprintf(card->longname, sizeof(card->longname),
