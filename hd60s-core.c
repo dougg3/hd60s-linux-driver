@@ -504,18 +504,21 @@ static void hd60s_state_work(struct work_struct *work)
 			 */
 			if (READ_ONCE(d->streaming)) {
 				bool match = (dw * 2 == d->p.line_bytes &&
-					      dh == d->p.frame_h);
+					      dh == d->p.frame_h &&
+					      il == d->p.interlaced);
 
 				if (!match && !d->p.stale) {
 					dev_warn(&d->intf->dev,
-						 "source changed to %ux%u while streaming %ux%u, frames stop until the capture is restarted\n",
-						 dw, dh, d->p.line_bytes / 2,
-						 d->p.frame_h);
+						 "source changed to %ux%u%s while streaming %ux%u%s, frames stop until the capture is restarted\n",
+						 dw, dh, il ? "i" : "p",
+						 d->p.line_bytes / 2,
+						 d->p.frame_h,
+						 d->p.interlaced ? "i" : "p");
 					WRITE_ONCE(d->p.stale, true);
 				} else if (match && d->p.stale) {
 					dev_info(&d->intf->dev,
-						 "source back to %ux%u, resuming\n",
-						 dw, dh);
+						 "source back to %ux%u%s, resuming\n",
+						 dw, dh, il ? "i" : "p");
 					WRITE_ONCE(d->p.stale, false);
 				}
 			}
