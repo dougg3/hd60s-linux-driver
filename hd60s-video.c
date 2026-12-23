@@ -68,8 +68,10 @@ void hd60s_p_finish_buffer(struct hd60s_parser *p)
 	p->fb = NULL;
 	p->started = false;
 	p->restart_f0 = 0;	/* a whole frame proves the fields alternate */
-	if (!b)
-		return;			/* complete, but nowhere to put it */
+	if (!b) {
+		p->sequence++;		/* dropped for lack of a buffer */
+		return;
+	}
 	p->frames++;
 
 	b->vb.vb2_buf.timestamp = ktime_get_ns();
@@ -88,6 +90,8 @@ void hd60s_p_finish_buffer(struct hd60s_parser *p)
 void hd60s_p_abort_frame(struct hd60s_parser *p)
 {
 	p->partial++;
+	if (p->frames)			/* not before the first delivery */
+		p->sequence++;
 	p->lines = 0;
 	p->started = false;
 	p->needs_clear = true;		/* lines are missing; clear before reuse */
