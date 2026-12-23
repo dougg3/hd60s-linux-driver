@@ -910,9 +910,10 @@ static void hd60s_disconnect(struct usb_interface *intf)
 	if (d->intf && d->intf != intf)
 		usb_driver_release_interface(&hd60s_driver, d->intf);
 
+	/* init_work first: the last thing it does is queue state_work */
+	cancel_work_sync(&d->init_work);
 	cancel_delayed_work_sync(&d->state_work);
 	cancel_delayed_work_sync(&d->watchdog);
-	cancel_work_sync(&d->init_work);
 
 	/*
 	 * Order matters: unregistering the video device runs stop_streaming,
