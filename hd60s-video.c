@@ -260,10 +260,10 @@ static int hd60s_alloc_urbs(struct hd60s_dev *d)
 	int i, j;
 
 	/*
-	 * A 32-packet URB is half a megabyte of contiguous DMA. Halve the
-	 * packet count rather than fail: smaller URBs still stream, they just
-	 * tolerate less scheduling jitter. Bulk URBs are already small, so
-	 * there it is the ring that shrinks.
+	 * A 32-packet URB is up to a megabyte of contiguous DMA. Halve the
+	 * packet count rather than fail, and queue more URBs so that the ring
+	 * still covers about the same time, as far as urbs[] goes. Bulk URBs
+	 * are already small, so there it is the ring that shrinks.
 	 */
 	d->num_urbs = d->use_bulk ? HD60S_BULK_URBS : HD60S_NUM_URBS;
 	for (;;) {
@@ -328,6 +328,8 @@ retry:
 		if (npkts <= 2)
 			return -ENOMEM;
 		npkts /= 2;
+		d->num_urbs = min_t(int, HD60S_BULK_URBS,
+				    HD60S_NUM_URBS * HD60S_ISO_PACKETS / npkts);
 		dev_info(&d->intf->dev,
 			 "retrying URB allocation with %d packets\n", npkts);
 	}
