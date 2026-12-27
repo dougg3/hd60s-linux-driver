@@ -1039,3 +1039,4 @@ module_usb_driver(hd60s_driver);
 MODULE_DESCRIPTION("Elgato Game Capture HD60 S video and audio capture");
 MODULE_AUTHOR("Doug Brown <doug@schmorgal.com>");
 MODULE_LICENSE("GPL");
+MODULE_VERSION("0.1");
