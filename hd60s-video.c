@@ -85,7 +85,9 @@ void hd60s_p_finish_buffer(struct hd60s_parser *p)
 	}
 	p->frames++;
 
-	b->vb.vb2_buf.timestamp = ktime_get_ns();
+	/* never backwards, even if two completions run back to back */
+	p->last_ns = max(p->now_ns, p->last_ns + 1);
+	b->vb.vb2_buf.timestamp = p->last_ns;
 	b->vb.sequence = p->sequence++;
 	b->vb.field = p->interlaced ? V4L2_FIELD_INTERLACED : V4L2_FIELD_NONE;
 	vb2_set_plane_payload(&b->vb.vb2_buf, 0, p->frame_size);
@@ -153,6 +155,7 @@ static void hd60s_resubmit(struct hd60s_dev *d, struct urb *urb)
 static void hd60s_iso_complete(struct urb *urb)
 {
 	struct hd60s_dev *d = urb->context;
+	u64 done = ktime_get_ns(), packet_ns;
 	int i;
 
 	switch (urb->status) {
@@ -169,6 +172,9 @@ static void hd60s_iso_complete(struct urb *urb)
 				     urb->status);
 		break;
 	}
+
+	/* urb->interval counts microframes of 125 us */
+	packet_ns = urb->interval * 125000ULL;
 
 	/*
 	 * A packet the host controller could not deliver is a hole in a byte
@@ -189,6 +195,8 @@ static void hd60s_iso_complete(struct urb *urb)
 		}
 		if (!pk->actual_length)
 			continue;
+		/* the URB completes with its last packet; this one was earlier */
+		d->p.now_ns = done - (urb->number_of_packets - 1 - i) * packet_ns;
 		hd60s_parse(&d->p, urb->transfer_buffer + pk->offset,
 			    pk->actual_length);
 	}
@@ -204,6 +212,7 @@ static void hd60s_bulk_complete(struct urb *urb)
 
 	switch (urb->status) {
 	case 0:
+		d->p.now_ns = ktime_get_ns();
 		hd60s_parse(&d->p, urb->transfer_buffer, urb->actual_length);
 		break;
 	case -ENOENT:

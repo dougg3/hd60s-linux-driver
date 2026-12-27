@@ -50,6 +50,8 @@ struct hd60s_parser {
 	struct hd60s_buffer *cur;
 	u32	lines;
 	u32	sequence;
+	/* when the bytes being parsed arrived, and the last frame stamp */
+	u64	now_ns, last_ns;
 
 	/* diagnostics */
 	u64	bytes;
