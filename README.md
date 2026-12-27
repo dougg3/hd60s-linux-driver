@@ -88,6 +88,8 @@ Now the script is installed.
 
 ## Audio input
 
+Note that audio capture only works while video is also being captured, because it's sent as part of the video stream.
+
 Here are sample commands for choosing the audio input (assuming the device is /dev/video0):
 
 - Set to HDMI audio: `v4l2-ctl -d /dev/video0 --set-audio-input=0`
