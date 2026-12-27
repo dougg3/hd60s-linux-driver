@@ -24,6 +24,12 @@ if lsmod | grep -q '^hd60s '; then
 	for i in /sys/bus/usb/drivers/hd60s/*:*; do
 		[ -e "$i" ] && basename "$i" > /sys/bus/usb/drivers/hd60s/unbind
 	done
+	# They close it a moment after the unbind, and hold a reference on the
+	# module until then.
+	for n in $(seq 1 20); do
+		[ "$(cat /sys/module/hd60s/refcnt)" = 0 ] && break
+		sleep 0.25
+	done
 	rmmod hd60s
 fi
 
