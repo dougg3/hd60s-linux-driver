@@ -7,6 +7,17 @@ VER=$(sed -n 's/^PACKAGE_VERSION="\(.*\)"/\1/p' dkms.conf)
 
 command -v dkms >/dev/null || { echo "dkms is not installed"; exit 1; }
 
+# Build in a scratch copy before touching anything: a source that does not
+# compile must leave the installed driver as it is.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp Makefile *.c *.h "$tmp"/
+if ! make -C "$tmp" KDIR=/lib/modules/"$(uname -r)"/build >"$tmp"/build.log 2>&1; then
+	cat "$tmp"/build.log
+	echo "build failed; nothing was changed"
+	exit 1
+fi
+
 # Unbind first: PipeWire/WirePlumber keep the ALSA device open, which
 # otherwise makes rmmod fail.
 if lsmod | grep -q '^hd60s '; then
@@ -21,6 +32,8 @@ rm -rf /usr/src/hd60s-"$VER"
 mkdir -p /usr/src/hd60s-"$VER"
 cp Makefile dkms.conf *.c *.h LICENSE.txt /usr/src/hd60s-"$VER"/
 dkms install hd60s/"$VER"
-echo hd60s > /etc/modules-load.d/hd60s.conf
+# udev loads the module by its USB alias. The modules-load.d entry that earlier
+# versions wrote also pulled it into host-only initramfs images.
+rm -f /etc/modules-load.d/hd60s.conf
 modprobe hd60s
 dkms status hd60s
