@@ -38,7 +38,7 @@ Note that if you have Secure Boot turned on, you will get an error about the key
 
 ## Installing with DKMS
 
-To have the driver rebuilt automatically on kernel updates and loaded at boot, install `dkms` with your package manager and run:
+To have the driver rebuilt automatically on kernel updates and loaded when the HD60 S is plugged in, install `dkms` with your package manager and run:
 
 ```
 sudo ./dkms-install.sh
