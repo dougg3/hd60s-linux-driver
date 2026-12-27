@@ -87,6 +87,12 @@
 #define HD60S_CTRL_TIMEOUT	5000
 
 #define HD60S_NUM_URBS		16
+/*
+ * Nothing is reserved on the bus for bulk, so a ring that runs dry while the
+ * host is busy leaves the card holding data. 64 URBs of HD60S_BULK_SIZE are
+ * 2 MB, about 8 ms of 1080p60; HD60S_NUM_URBS of them are only 2 ms.
+ */
+#define HD60S_BULK_URBS		64
 #define HD60S_ISO_PACKETS	32	/* per URB, as Windows; halved on ENOMEM */
 /*
  * One bulk URB. An xHCI TRB buffer pointer cannot cross a 64 KB boundary and a
@@ -262,7 +268,8 @@ struct hd60s_dev {
 	struct v4l2_pix_format	fmt;
 
 	/* streaming */
-	struct urb		*urbs[HD60S_NUM_URBS];
+	struct urb		*urbs[HD60S_BULK_URBS];	/* the longer ring */
+	int			num_urbs;		/* of them in use   */
 	unsigned int		urb_size;
 	int			iso_packets;
 	unsigned int		iso_pkt_size;
