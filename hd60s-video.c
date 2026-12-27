@@ -413,23 +413,58 @@ static u64 hd60s_alt_capacity(struct hd60s_dev *d, int alt,
  * its alt past iso_max_fill is moved to bulk: 1080p60 on alt 2, and 1080p30
  * and 1080i60 on alt 1, are all at 99%.
  */
-static int hd60s_pick_alt(struct hd60s_dev *d)
+static int hd60s_mode_alt(struct hd60s_dev *d, const struct hd60s_timing *t,
+			  u64 *rate)
 {
 	bool ss = d->udev->speed >= USB_SPEED_SUPER;
-	u64 bw = (u64)d->tm.hactive * d->tm.vactive * d->tm.fps;
+	u64 bw = (u64)t->hactive * t->vactive * t->fps;
 	u64 thr = ss ? 65536000ULL : 4096000ULL;
-	unsigned int psize = 0, itv = 1, fill;
-	u64 cap = 0;
-	int alt;
 
 	bw += (bw * 0xb926fabULL) >> 32;		/* x1.0451803 */
+	*rate = bw;
 
 	if (bw <= thr)
-		alt = 1;
-	else if (!ss || bw <= 2 * thr)
-		alt = 2;
-	else
-		alt = 3;
+		return 1;
+	if (!ss || bw <= 2 * thr)
+		return 2;
+	return 3;
+}
+
+/*
+ * Whether @rate, the formula's pixels per second, fills an isochronous alt of
+ * @cap bytes per second past iso_max_fill. The rate includes blanking and
+ * audio, and a pixel is two bytes. Only at SuperSpeed: which transport loses
+ * less below it has not been measured.
+ */
+static bool hd60s_nearly_full(struct hd60s_dev *d, u64 rate, u64 cap)
+{
+	return d->udev->speed >= USB_SPEED_SUPER &&
+	       div64_u64(rate * 200, cap) > hd60s_iso_max_fill;
+}
+
+/*
+ * Whether the running transport has room for mode @t. The alt is chosen when a
+ * capture starts and holds until it stops; bulk reserves nothing. This compares
+ * with the alt asked for then, not the one SET_INTERFACE settled for, so a
+ * controller that refused the reservation is not asked again on every change.
+ */
+bool hd60s_mode_fits(struct hd60s_dev *d, const struct hd60s_timing *t)
+{
+	u64 rate;
+
+	if (d->use_bulk)
+		return true;
+	if (hd60s_mode_alt(d, t, &rate) > d->want_alt)
+		return false;
+	/* a faster rate on the same alt can still call for bulk */
+	return !hd60s_nearly_full(d, rate, d->want_cap);
+}
+
+static int hd60s_pick_alt(struct hd60s_dev *d)
+{
+	unsigned int psize = 0, itv = 1;
+	u64 bw, cap = 0;
+	int alt = hd60s_mode_alt(d, &d->tm, &bw);
 
 	/*
 	 * The formula cannot reach alt 3 for any mode this device produces, but
@@ -446,24 +481,18 @@ static int hd60s_pick_alt(struct hd60s_dev *d)
 		return 4;
 	}
 
-	/*
-	 * bw is the formula's estimate of the stream in pixels per second,
-	 * blanking and audio included, and a pixel is two bytes. Only at
-	 * SuperSpeed: which transport loses less below it has not been
-	 * measured.
-	 */
-	fill = div64_u64(bw * 200, cap);
-	if (ss && fill > hd60s_iso_max_fill) {
+	if (hd60s_nearly_full(d, bw, cap)) {
 		d->use_bulk = true;
 		dev_dbg(&d->intf->dev,
-			"%llu Mpx/s would fill alt %d to %u%%, using bulk (alt 4)\n",
-			div_u64(bw, 1000000), alt, fill);
+			"%llu Mpx/s would fill alt %d past %u%%, using bulk (alt 4)\n",
+			div_u64(bw, 1000000), alt, hd60s_iso_max_fill);
 		return 4;
 	}
 
 	d->iso_pkt_size = psize;
 	d->iso_interval = itv;
 	d->use_bulk = false;
+	d->want_cap = cap;
 	dev_dbg(&d->intf->dev,
 		"%llu Mpx/s -> alt %d (%u B/interval, burst %u mult %u)\n",
 		div_u64(bw, 1000000), alt, psize, d->alt_burst, d->alt_mult);
@@ -775,6 +804,7 @@ static int hd60s_start_capture(struct hd60s_dev *d)
 	} else {
 		alt = hd60s_pick_alt(d);
 	}
+	d->want_alt = alt;
 
 	/*
 	 * 32 packets per URB and 16 URBs is the Windows driver's geometry, and
@@ -861,6 +891,31 @@ void hd60s_video_signal(struct hd60s_dev *d)
 		 */
 		dev_err(&d->intf->dev,
 			"could not start the transport on signal (%d)\n", ret);
+		vb2_queue_error(&d->queue);
+	}
+}
+
+/*
+ * Called by the status poll, under vlock, when the source outgrows the alt the
+ * capture started with. The frame size is unchanged, so only the transport is
+ * rebuilt and the application keeps its buffers.
+ */
+void hd60s_video_restart(struct hd60s_dev *d)
+{
+	int ret;
+
+	cancel_delayed_work_sync(&d->watchdog);
+	mutex_lock(&d->ctrl_lock);
+	hd60s_stop_transport(d);
+	mutex_unlock(&d->ctrl_lock);
+	/* sized for the old alt */
+	hd60s_free_urbs(d);
+	hd60s_parser_resync(&d->p);
+
+	ret = hd60s_start_capture(d);
+	if (ret < 0) {
+		dev_err(&d->intf->dev,
+			"could not restart the transport (%d)\n", ret);
 		vb2_queue_error(&d->queue);
 	}
 }

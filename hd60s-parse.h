@@ -74,5 +74,6 @@ void hd60s_p_audio(struct hd60s_parser *p, const u8 *data, u32 len);
 
 bool hd60s_trc_ok(u8 xy);
 void hd60s_parse(struct hd60s_parser *p, const u8 *data, u32 len);
+void hd60s_parser_resync(struct hd60s_parser *p);
 
 #endif /* _HD60S_PARSE_H_ */
